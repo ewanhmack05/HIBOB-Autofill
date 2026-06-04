@@ -1,3 +1,8 @@
+if (window.__hibobAutofillLoaded) {
+	console.log("[HiBob Autofill] duplicate script load detected, bailing out");
+} else {
+	window.__hibobAutofillLoaded = true;
+
 function norm(text) {
 	return (text || "").replace(/\s+/g, " ").trim().toLowerCase();
 }
@@ -45,7 +50,7 @@ async function waitForElement(getElement, timeoutMs, debugLabel = "") {
 
 const SLOW_DELAY = 340;
 const PANEL_WAIT = 24;
-const SETTLE_AFTER_MODAL_MS = 250;
+const SETTLE_AFTER_MODAL_MS = 800;
 const TYPE_TO_COMMIT_RETRIES = 5;
 const BETWEEN_RETRIES_MS = 180;
 
@@ -361,13 +366,20 @@ async function clickSaveIfEnabled(root, autoClockIn, results) {
 		return;
 	}
 
+	const trigger = findPickerTrigger(root);
+	if (trigger && trigger.getAttribute("aria-expanded") === "true") {
+		console.log("[HiBob Autofill] clickSaveIfEnabled closing picker before save");
+		trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		await sleep(200);
+	}
+
 	await sleep(120);
 	console.log("[HiBob Autofill] clickSaveIfEnabled clicking save");
 	saveButton.click();
 }
 
 function findPickerTrigger(rootDocument) {
-	const candidates = Array.from(rootDocument.querySelectorAll('div.bfe-input[id^="bfe-"][tabindex="0"]'));
+	const candidates = Array.from(rootDocument.querySelectorAll('div.bfe-wrap[tabindex="0"]'));
 	if (!candidates.length) {
 		console.log("[HiBob Autofill] findPickerTrigger no candidates");
 		return null;
@@ -391,9 +403,8 @@ function findSearchInput(rootDocument) {
 	const scope = rootDocument || document;
 
 	const candidates = [
+		...Array.from(scope.querySelectorAll('input[id^="bsrch-"].bfe-input')),
 		...Array.from(scope.querySelectorAll('input.bfe-input[type="search"][placeholder="Search"]')),
-		...Array.from(scope.querySelectorAll('input.bfe-input[type="search"]')),
-		...Array.from(scope.querySelectorAll('input[type="search"][id^="bsrch-"].bfe-input')),
 	];
 
 	for (const candidate of candidates) {
@@ -622,6 +633,7 @@ async function setProjectAndTaskViaCombinedPicker(root, projectName, taskName) {
 
 function modalContainsLabels(modalRoot) {
 	const result = !!(
+		findControlByLabel("Project/Project task", modalRoot) ||
 		findControlByLabel("Project", modalRoot) ||
 		findControlByLabel("Project task", modalRoot) ||
 		findControlByLabel("Reason", modalRoot)
@@ -645,10 +657,11 @@ async function fillHiBob(root = document, overrides = {}) {
 
 	const hasSeparateProject = Boolean(findControlByLabel("Project", root));
 	const hasSeparateTask = Boolean(findControlByLabel("Project task", root));
+	const hasCombinedPicker = Boolean(findControlByLabel("Project/Project task", root));
 
-	console.log("[HiBob Autofill] fillHiBob separate controls:", { hasSeparateProject, hasSeparateTask });
+	console.log("[HiBob Autofill] fillHiBob separate controls:", { hasSeparateProject, hasSeparateTask, hasCombinedPicker });
 
-	if (project && task && (!hasSeparateProject || !hasSeparateTask)) {
+	if (project && task && (!hasSeparateProject || !hasSeparateTask || hasCombinedPicker)) {
 		const pickerTrigger = findPickerTrigger(root);
 		if (pickerTrigger) {
 			const pickerResult = await setProjectAndTaskViaCombinedPicker(root, project, task);
@@ -683,6 +696,7 @@ async function fillHiBob(root = document, overrides = {}) {
 }
 
 let lastHandledModal = null;
+let fillInProgress = false;
 
 function isModal(node) {
 	if (!node || !(node instanceof Element)) {
@@ -709,12 +723,17 @@ async function handleModal(modalRoot) {
 		return;
 	}
 
+	if (fillInProgress) {
+		console.log("[HiBob Autofill] handleModal skipping, fill already in progress");
+		return;
+	}
+
 	console.log("[HiBob Autofill] handleModal candidate:", modalRoot);
 
 	await sleep(SETTLE_AFTER_MODAL_MS);
 
 	const start = performance.now();
-	while (performance.now() - start < 6000) {
+	while (performance.now() - start < 12000) {
 		const hasAnythingUseful =
 			modalContainsLabels(modalRoot) || Boolean(findPickerTrigger(modalRoot)) || Boolean(findSearchInput(modalRoot.ownerDocument || document));
 		if (hasAnythingUseful) {
@@ -731,12 +750,15 @@ async function handleModal(modalRoot) {
 	}
 
 	lastHandledModal = modalRoot;
+	fillInProgress = true;
 
 	try {
 		console.log("[HiBob Autofill] handleModal calling fillHiBob");
 		await fillHiBob(modalRoot);
 	} catch (e) {
 		console.log("[HiBob Autofill] handleModal fillHiBob error:", e);
+	} finally {
+		fillInProgress = false;
 	}
 }
 
@@ -852,3 +874,5 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 		return true;
 	}
 });
+
+} // end duplicate injection guard
