@@ -1,878 +1,404 @@
-if (window.__hibobAutofillLoaded) {
-	console.log("[HiBob Autofill] duplicate script load detected, bailing out");
-} else {
+// HiBob Project Filler: content script.
+// Touches exactly two controls: the "Project/Project task" picker and the Search box inside its dropdown.
+if (!window.__hibobAutofillLoaded) {
 	window.__hibobAutofillLoaded = true;
 
-function norm(text) {
-	return (text || "").replace(/\s+/g, " ").trim().toLowerCase();
-}
+	const PICKER_LABEL = "project/project task";
+	const DIALOG_SELECTOR = '[role="dialog"], [aria-modal="true"], mat-dialog-container';
+	const TRIGGER_SELECTOR = 'div.bfe-wrap[tabindex="0"]';
+	const SEARCH_SELECTOR = 'input.bfe-input[type="search"]';
+	const SETTLE_MS = 150; // brief pause for the dialog's open animation; openPicker retries if it was too early
+	const SCAN_DEBOUNCE_MS = 50;
+	const OPEN_ATTEMPTS = 4;
+	const OPEN_ATTEMPT_MS = 700;
+	const TIMEOUT_MS = 8000;
 
-function sleep(durationMs) {
-	return new Promise((resolve) => setTimeout(resolve, durationMs));
-}
+	const log = (...args) => console.log("[HiBob Autofill]", ...args);
+	const norm = (text) => (text || "").replace(/\s+/g, " ").trim().toLowerCase();
+	const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function setNativeValue(inputElement, nextValue) {
-	const prototypeDescriptor = Object.getOwnPropertyDescriptor(inputElement.__proto__, "value");
-	const valueSetter = prototypeDescriptor && prototypeDescriptor.set ? prototypeDescriptor.set : null;
-
-	if (valueSetter) {
-		valueSetter.call(inputElement, nextValue);
-		return;
+	function isVisible(el) {
+		if (!el) return false;
+		const rect = el.getBoundingClientRect();
+		return rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility !== "hidden";
 	}
 
-	inputElement.value = nextValue;
-}
-
-function dispatchInputEvents(inputElement) {
-	inputElement.dispatchEvent(new Event("input", { bubbles: true }));
-	inputElement.dispatchEvent(new Event("change", { bubbles: true }));
-}
-
-async function waitForElement(getElement, timeoutMs, debugLabel = "") {
-	const startTime = performance.now();
-
-	while (performance.now() - startTime < timeoutMs) {
-		const found = getElement();
-		if (found) {
-			if (debugLabel) {
-				console.log("[HiBob Autofill] waitForElement found:", debugLabel, found);
-			}
-			return found;
+	async function waitFor(getValue, timeoutMs = TIMEOUT_MS) {
+		const end = performance.now() + timeoutMs;
+		while (performance.now() < end) {
+			const value = getValue();
+			if (value) return value;
+			await sleep(60);
 		}
-		await sleep(60);
-	}
-
-	if (debugLabel) {
-		console.log("[HiBob Autofill] waitForElement timed out:", debugLabel);
-	}
-	return null;
-}
-
-const SLOW_DELAY = 340;
-const PANEL_WAIT = 24;
-const SETTLE_AFTER_MODAL_MS = 800;
-const TYPE_TO_COMMIT_RETRIES = 5;
-const BETWEEN_RETRIES_MS = 180;
-
-let autofillEnabled = false;
-let observerInstance = null;
-
-function isElementVisible(element) {
-	if (!element) {
-		return false;
-	}
-
-	if ("disabled" in element && element.disabled) {
-		return false;
-	}
-
-	const computed = getComputedStyle(element);
-	if (computed.display === "none" || computed.visibility === "hidden" || computed.opacity === "0") {
-		return false;
-	}
-
-	const rect = element.getBoundingClientRect();
-	if (rect.width <= 0 || rect.height <= 0) {
-		return false;
-	}
-
-	return true;
-}
-
-function findControlByLabel(labelText, root = document) {
-	const wanted = norm(labelText);
-
-	for (const labelElement of root.querySelectorAll("label")) {
-		if (norm(labelElement.textContent) === wanted) {
-			const forId = labelElement.getAttribute("for");
-			if (forId) {
-				const byId = root.getElementById ? root.getElementById(forId) : document.getElementById(forId);
-				if (byId) {
-					console.log("[HiBob Autofill] findControlByLabel found by for/id:", labelText, byId);
-					return byId;
-				}
-			}
-
-			const withinLabel = labelElement.querySelector('select,[role="combobox"],[aria-haspopup="listbox"]');
-			if (withinLabel) {
-				console.log("[HiBob Autofill] findControlByLabel found within label:", labelText, withinLabel);
-				return withinLabel;
-			}
-
-			const wrapper = labelElement.closest("div,section,form,fieldset") || root;
-			const near = wrapper.querySelector('select,[role="combobox"],[aria-haspopup="listbox"]');
-			if (near) {
-				console.log("[HiBob Autofill] findControlByLabel found near label:", labelText, near);
-				return near;
-			}
-		}
-	}
-
-	const aria = root.querySelector(
-		`select[aria-label="${labelText}"], [role="combobox"][aria-label="${labelText}"], [aria-haspopup="listbox"][aria-label="${labelText}"]`,
-	);
-	if (aria) {
-		console.log("[HiBob Autofill] findControlByLabel found aria-label:", labelText, aria);
-		return aria;
-	}
-
-	const placeholder = root.querySelector(`select[placeholder="${labelText}"], [role="combobox"][placeholder="${labelText}"]`);
-	if (placeholder) {
-		console.log("[HiBob Autofill] findControlByLabel found placeholder:", labelText, placeholder);
-		return placeholder;
-	}
-
-	console.log("[HiBob Autofill] findControlByLabel not found:", labelText);
-	return null;
-}
-
-function setNativeSelectByText(selectElement, text) {
-	if (!selectElement) {
-		return false;
-	}
-
-	const wanted = String(text || "")
-		.trim()
-		.toLowerCase();
-	const optionIndex = Array.from(selectElement.options).findIndex((optionElement) => {
-		return optionElement.text.trim().toLowerCase() === wanted;
-	});
-
-	if (optionIndex === -1) {
-		console.log("[HiBob Autofill] setNativeSelectByText option not found:", text);
-		return false;
-	}
-
-	selectElement.value = selectElement.options[optionIndex].value;
-	selectElement.dispatchEvent(new Event("input", { bubbles: true }));
-	selectElement.dispatchEvent(new Event("change", { bubbles: true }));
-
-	console.log("[HiBob Autofill] setNativeSelectByText set:", text);
-	return true;
-}
-
-function sendKey(target, key) {
-	target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-	target.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true }));
-}
-
-function getListboxFor(control) {
-	const id = control.getAttribute && control.getAttribute("aria-controls");
-	if (id) {
-		const listboxElement = document.getElementById(id);
-		if (listboxElement) {
-			console.log("[HiBob Autofill] getListboxFor via aria-controls:", id, listboxElement);
-			return listboxElement;
-		}
-	}
-
-	const fallback = document.querySelector('[role="listbox"], .MuiAutocomplete-popper, .ant-select-dropdown, .select__menu');
-	if (fallback) {
-		console.log("[HiBob Autofill] getListboxFor fallback:", fallback);
-	}
-	return fallback;
-}
-
-function findDropdownSearchInput(control) {
-	const listboxElement = getListboxFor(control) || document;
-	const selectors = ['input[role="searchbox"]', "input[aria-autocomplete]", 'input[type="text"]'];
-
-	for (const selector of selectors) {
-		const found = listboxElement.querySelector(selector) || control.querySelector(selector);
-		if (found) {
-			console.log("[HiBob Autofill] findDropdownSearchInput found:", selector, found);
-			return found;
-		}
-	}
-
-	if (document.activeElement && document.activeElement.tagName === "INPUT") {
-		console.log("[HiBob Autofill] findDropdownSearchInput using activeElement:", document.activeElement);
-		return document.activeElement;
-	}
-
-	console.log("[HiBob Autofill] findDropdownSearchInput not found");
-	return null;
-}
-
-function setInputValue(inputElement, text) {
-	inputElement.focus();
-	setNativeValue(inputElement, text);
-	inputElement.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
-function visibleOptions(root) {
-	const scope = root || document;
-	const candidates = Array.from(scope.querySelectorAll('[role="option"], li[role="option"], [data-value]'));
-
-	return candidates.filter((element) => {
-		const rect = element.getBoundingClientRect();
-		return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== "hidden";
-	});
-}
-
-function chooseOptionByText(text, root) {
-	const wanted = norm(text);
-	const options = visibleOptions(root);
-
-	let match = options.find((element) => norm(element.textContent) === wanted);
-	if (!match) {
-		match = options.find((element) => norm(element.textContent).includes(wanted));
-	}
-
-	if (!match) {
-		console.log("[HiBob Autofill] chooseOptionByText no match:", text, "options:", options.length);
-		return false;
-	}
-
-	console.log("[HiBob Autofill] chooseOptionByText click:", text, match);
-	match.click();
-	return true;
-}
-
-function controlDisplayText(control) {
-	return (control.textContent || "").trim();
-}
-
-async function openTypeCommit(control, text) {
-	control.scrollIntoView({ block: "center", inline: "center" });
-	control.click();
-
-	console.log("[HiBob Autofill] openTypeCommit opened control:", control, "text:", text);
-
-	const listboxElement = getListboxFor(control);
-
-	for (let attemptIndex = 0; attemptIndex < PANEL_WAIT; attemptIndex++) {
-		const searchInput = findDropdownSearchInput(control);
-		if (searchInput) {
-			setInputValue(searchInput, text);
-			await sleep(SLOW_DELAY);
-
-			const clicked = chooseOptionByText(text, listboxElement);
-			console.log("[HiBob Autofill] openTypeCommit chooseOptionByText result:", clicked);
-
-			sendKey(searchInput, "ArrowDown");
-			sendKey(searchInput, "Enter");
-
-			control.dispatchEvent(new Event("input", { bubbles: true }));
-			control.dispatchEvent(new Event("change", { bubbles: true }));
-
-			console.log("[HiBob Autofill] openTypeCommit committed");
-			return true;
-		}
-		await sleep(30);
-	}
-
-	const ok = chooseOptionByText(text, listboxElement);
-
-	control.dispatchEvent(new Event("input", { bubbles: true }));
-	control.dispatchEvent(new Event("change", { bubbles: true }));
-
-	console.log("[HiBob Autofill] openTypeCommit fallback ok:", ok);
-	return ok;
-}
-
-async function setAriaDropdownSearchable(control, text) {
-	for (let attempt = 1; attempt <= TYPE_TO_COMMIT_RETRIES; attempt++) {
-		console.log("[HiBob Autofill] setAriaDropdownSearchable attempt:", attempt, "text:", text);
-		await openTypeCommit(control, text);
-		await sleep(160);
-
-		const after = controlDisplayText(control);
-		console.log("[HiBob Autofill] setAriaDropdownSearchable after:", after);
-
-		if (after && norm(after).includes(norm(text))) {
-			console.log("[HiBob Autofill] setAriaDropdownSearchable success:", text);
-			return true;
-		}
-
-		await sleep(BETWEEN_RETRIES_MS);
-	}
-
-	console.log("[HiBob Autofill] setAriaDropdownSearchable failed:", text);
-	return false;
-}
-
-function isNativeSelect(element) {
-	return element && element.tagName === "SELECT";
-}
-
-async function waitForControl(labelText, root = document, timeoutMs = 8000) {
-	const start = performance.now();
-	let found = findControlByLabel(labelText, root);
-
-	while (!found && performance.now() - start < timeoutMs) {
-		await sleep(60);
-		found = findControlByLabel(labelText, root);
-	}
-
-	if (found) {
-		console.log("[HiBob Autofill] waitForControl found:", labelText, found);
-	} else {
-		console.log("[HiBob Autofill] waitForControl not found:", labelText);
-	}
-
-	return found;
-}
-
-async function setDropdown(labelText, valueText, root = document) {
-	console.log("[HiBob Autofill] setDropdown:", labelText, "=>", valueText);
-
-	const control = await waitForControl(labelText, root, 8000);
-	if (!control) {
-		return { label: labelText, ok: false, reason: "not found" };
-	}
-
-	const ok = isNativeSelect(control) ? setNativeSelectByText(control, valueText) : await setAriaDropdownSearchable(control, valueText);
-	console.log("[HiBob Autofill] setDropdown result:", labelText, ok);
-
-	return { label: labelText, ok };
-}
-
-function findSaveButton(root = document) {
-	const scope = root || document;
-	const primaryCandidates = Array.from(scope.querySelectorAll("button.primary.medium, button.primary"));
-	const byText = primaryCandidates.find((buttonElement) => norm(buttonElement.textContent) === "save");
-	if (byText) {
-		console.log("[HiBob Autofill] findSaveButton found primary save:", byText);
-		return byText;
-	}
-
-	const allButtons = Array.from(scope.querySelectorAll("button"));
-	const anySave = allButtons.find((buttonElement) => norm(buttonElement.textContent) === "save") || null;
-
-	console.log("[HiBob Autofill] findSaveButton found:", anySave);
-	return anySave;
-}
-
-async function clickSaveIfEnabled(root, autoClockIn, results) {
-	if (!autoClockIn) {
-		console.log("[HiBob Autofill] clickSaveIfEnabled autoClockIn disabled");
-		return;
-	}
-
-	const projectOk = results.find((resultItem) => norm(resultItem.label) === "project")?.ok;
-	const taskOk = results.find((resultItem) => norm(resultItem.label) === "project task")?.ok;
-
-	console.log("[HiBob Autofill] clickSaveIfEnabled checks:", { projectOk, taskOk });
-
-	if (!projectOk || !taskOk) {
-		console.log("[HiBob Autofill] clickSaveIfEnabled not clicking save due to missing selections");
-		return;
-	}
-
-	const saveButton = findSaveButton(root);
-	if (!saveButton) {
-		console.log("[HiBob Autofill] clickSaveIfEnabled no save button");
-		return;
-	}
-
-	const trigger = findPickerTrigger(root);
-	if (trigger && trigger.getAttribute("aria-expanded") === "true") {
-		console.log("[HiBob Autofill] clickSaveIfEnabled closing picker before save");
-		trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-		await sleep(200);
-	}
-
-	await sleep(120);
-	console.log("[HiBob Autofill] clickSaveIfEnabled clicking save");
-	saveButton.click();
-}
-
-function findPickerTrigger(rootDocument) {
-	const candidates = Array.from(rootDocument.querySelectorAll('div.bfe-wrap[tabindex="0"]'));
-	if (!candidates.length) {
-		console.log("[HiBob Autofill] findPickerTrigger no candidates");
 		return null;
 	}
 
-	const visibleCandidates = candidates.filter((candidate) => isElementVisible(candidate));
-	const toSearch = visibleCandidates.length ? visibleCandidates : candidates;
+	// ---- Locating the picker ------------------------------------------------
 
-	const withText = toSearch.find((candidate) => {
-		const textSpan = candidate.querySelector("span");
-		const textValue = textSpan ? norm(textSpan.textContent) : "";
-		return textValue.length > 0;
-	});
+	// Elements whose own text node passes test(normalisedText).
+	function textElements(root, test) {
+		const found = [];
+		const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			if (test(norm(node.nodeValue))) found.push(node.parentElement);
+		}
+		return found;
+	}
 
-	const chosen = withText || toSearch[0] || null;
-	console.log("[HiBob Autofill] findPickerTrigger chosen:", chosen);
-	return chosen;
-}
+	const findPickerLabel = (root) => textElements(root, (t) => t.startsWith(PICKER_LABEL))[0] || null;
 
-function findSearchInput(rootDocument) {
-	const scope = rootDocument || document;
+	// The trigger closest to the "Project/Project task" label, so no other dropdown can be picked.
+	function findPickerTrigger(root) {
+		for (let el = findPickerLabel(root); el && el !== root.parentNode; el = el.parentElement) {
+			const trigger = el.querySelector(TRIGGER_SELECTOR);
+			if (trigger) return isVisible(trigger) ? trigger : null;
+		}
+		return null;
+	}
 
-	const candidates = [
-		...Array.from(scope.querySelectorAll('input[id^="bsrch-"].bfe-input')),
-		...Array.from(scope.querySelectorAll('input.bfe-input[type="search"][placeholder="Search"]')),
-	];
+	function findPickerDialog() {
+		return [...document.querySelectorAll(DIALOG_SELECTOR)].find((d) => isVisible(d) && findPickerTrigger(d)) || null;
+	}
 
-	for (const candidate of candidates) {
-		if (isElementVisible(candidate)) {
-			console.log("[HiBob Autofill] findSearchInput visible:", candidate);
-			return candidate;
+	// ---- Interacting --------------------------------------------------------
+
+	function clickLikeUser(el) {
+		const rect = el.getBoundingClientRect();
+		const opts = { bubbles: true, clientX: rect.left + Math.min(10, rect.width / 2), clientY: rect.top + Math.min(10, rect.height / 2) };
+		el.dispatchEvent(new PointerEvent("pointerdown", { ...opts, pointerId: 1, pointerType: "mouse" }));
+		el.dispatchEvent(new MouseEvent("mousedown", opts));
+		el.dispatchEvent(new MouseEvent("mouseup", opts));
+		el.dispatchEvent(new PointerEvent("pointerup", { ...opts, pointerId: 1, pointerType: "mouse" }));
+		el.click();
+	}
+
+	// Opens the picker and returns its search box: the one that gets focus or newly appears.
+	// Re-clicks if nothing opened, since a click during the dialog's open animation can be ignored.
+	async function openPicker(trigger) {
+		const visibleSearches = () => [...document.querySelectorAll(SEARCH_SELECTOR)].filter(isVisible);
+		const before = new Set(visibleSearches());
+		const opened = () => visibleSearches().find((input) => input === document.activeElement || !before.has(input));
+		for (let attempt = 0; attempt < OPEN_ATTEMPTS; attempt++) {
+			trigger.scrollIntoView({ block: "center" });
+			clickLikeUser(trigger);
+			const search = await waitFor(opened, OPEN_ATTEMPT_MS);
+			if (search) return search;
+		}
+		return null;
+	}
+
+	function typeInto(input, text) {
+		input.focus();
+		Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, text);
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		input.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
+	}
+
+	// The results list that belongs to this search box (nearest one up the tree).
+	function listFor(searchInput) {
+		for (let el = searchInput.parentElement; el; el = el.parentElement) {
+			const list = el.querySelector("ul.btl-list");
+			if (list) return list;
+		}
+		return null;
+	}
+
+	const itemName = (li) => norm(li.querySelector(".btl-item-name")?.textContent);
+
+	function findProjectGroup(project) {
+		return (list) => [...list.querySelectorAll("li.btl-item-group")].find((li) => itemName(li) === norm(project));
+	}
+
+	// Tasks carry data-id="<projectId>/<taskId>", so only the chosen project's tasks are considered.
+	function findTask(groupId, task) {
+		const want = norm(task);
+		return (list) => {
+			const items = [...list.querySelectorAll("li.btl-item-option")].filter((li) => (li.dataset.id || "").startsWith(groupId + "/"));
+			return items.find((li) => itemName(li) === want) || items.find((li) => itemName(li).includes(want));
+		};
+	}
+
+	async function clickSave(trigger, searchInput) {
+		const dialog = trigger.closest(DIALOG_SELECTOR);
+		const save = dialog && [...dialog.querySelectorAll("button")].find((b) => norm(b.textContent) === "save");
+		if (!save) return log("save button not found in dialog, not clocking in");
+		if (isVisible(searchInput)) searchInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		await sleep(200);
+		save.click();
+	}
+
+	async function fill(root, { project, task, autoClockIn }) {
+		const fail = (reason) => (log("fill failed:", reason), { ok: false, reason });
+		if (!project || !task) return fail("project/task not set");
+
+		const trigger = root && findPickerTrigger(root);
+		if (!trigger) return fail("Project/Project task picker not found");
+
+		const search = await openPicker(trigger);
+		if (!search) return fail("picker search box did not open");
+		typeInto(search, project);
+
+		const inList = (find) => waitFor(() => {
+			const list = listFor(search);
+			return list && find(list);
+		});
+
+		const group = await inList(findProjectGroup(project));
+		if (!group) return fail(`project "${project}" not found`);
+		if (!group.classList.contains("expanded")) group.querySelector(".btl-item-chevron")?.click();
+
+		const item = await inList(findTask(group.dataset.id, task));
+		if (!item) return fail(`task "${task}" not found under "${project}"`);
+		item.scrollIntoView({ block: "nearest" });
+		item.click();
+
+		const selected = await waitFor(() => norm(trigger.textContent).includes(norm(task)), 3000);
+		if (!selected) return fail("selection did not stick");
+
+		if (autoClockIn) await clickSave(trigger, search);
+		log("filled:", project, "/", task);
+		return { ok: true };
+	}
+
+	async function settings(overrides = {}) {
+		const stored = await chrome.storage.sync.get(["project", "task", "autoClockIn"]);
+		return {
+			project: overrides.project ?? stored.project,
+			task: overrides.task ?? stored.task,
+			autoClockIn: overrides.autoClockIn ?? stored.autoClockIn,
+		};
+	}
+
+	// ---- Auto-fill when the dialog opens -----------------------------------
+
+	const handledDialogs = new WeakSet();
+	let observer = null;
+	let busy = false;
+	let scanQueued = false;
+
+	async function autofillOpenDialog() {
+		scanQueued = false;
+		if (busy) return;
+		const dialog = findPickerDialog();
+		if (!dialog || handledDialogs.has(dialog)) return;
+
+		handledDialogs.add(dialog);
+		busy = true;
+		try {
+			await sleep(SETTLE_MS);
+			await fill(dialog, await settings());
+		} catch (e) {
+			log("error:", e);
+		} finally {
+			busy = false;
 		}
 	}
 
-	if (candidates.length) {
-		console.log("[HiBob Autofill] findSearchInput candidates exist but none visible:", candidates);
-	} else {
-		console.log("[HiBob Autofill] findSearchInput no candidates");
-	}
-
-	return null;
-}
-
-function findResultsList(rootDocument) {
-	const scope = rootDocument || document;
-
-	const candidates = [...Array.from(scope.querySelectorAll("ul.btl-list[data-type='single']")), ...Array.from(scope.querySelectorAll("ul.btl-list"))];
-
-	for (const candidate of candidates) {
-		if (isElementVisible(candidate)) {
-			console.log("[HiBob Autofill] findResultsList visible:", candidate);
-			return candidate;
-		}
-	}
-
-	if (candidates.length) {
-		console.log("[HiBob Autofill] findResultsList candidates exist but none visible:", candidates);
-	} else {
-		console.log("[HiBob Autofill] findResultsList no candidates");
-	}
-
-	return null;
-}
-
-function findTaskListItem(listRoot, taskName) {
-	const wanted = norm(taskName);
-	const listItems = Array.from(listRoot.querySelectorAll("li.btl-item.btl-item-option"));
-
-	console.log("[HiBob Autofill] findTaskListItem list items:", listItems.length, "wanted:", wanted);
-
-	for (const listItem of listItems) {
-		const nameSpan = listItem.querySelector("span.btl-item-name");
-		const candidate = nameSpan ? norm(nameSpan.textContent) : norm(listItem.textContent);
-
-		if (!candidate) {
-			continue;
-		}
-
-		if (candidate === wanted) {
-			console.log("[HiBob Autofill] findTaskListItem exact match:", listItem);
-			return listItem;
-		}
-
-		if (candidate.includes(wanted)) {
-			console.log("[HiBob Autofill] findTaskListItem partial match:", listItem, "candidate:", candidate);
-			return listItem;
-		}
-	}
-
-	console.log("[HiBob Autofill] findTaskListItem no match for:", taskName);
-	return null;
-}
-
-async function typeIntoSearch(inputElement, textToType) {
-	console.log("[HiBob Autofill] typeIntoSearch typing:", textToType, "into:", inputElement);
-
-	inputElement.focus();
-
-	setNativeValue(inputElement, "");
-	dispatchInputEvents(inputElement);
-	await sleep(80);
-
-	setNativeValue(inputElement, textToType);
-	dispatchInputEvents(inputElement);
-
-	inputElement.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
-	inputElement.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true }));
-	inputElement.dispatchEvent(new KeyboardEvent("keypress", { bubbles: true }));
-}
-function clickLikeUser(element) {
-	if (!element) {
-		return;
-	}
-
-	const rect = element.getBoundingClientRect();
-	const clientX = rect.left + Math.min(10, Math.max(1, rect.width / 2));
-	const clientY = rect.top + Math.min(10, Math.max(1, rect.height / 2));
-
-	console.log("[HiBob Autofill] clickLikeUser", element, { clientX, clientY });
-
-	element.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX, clientY, pointerId: 1, pointerType: "mouse" }));
-	element.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX, clientY }));
-	element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX, clientY }));
-	element.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX, clientY, pointerId: 1, pointerType: "mouse" }));
-	element.click();
-}
-
-async function ensurePickerOpen(rootElement) {
-	const globalDocument = rootElement && rootElement.ownerDocument ? rootElement.ownerDocument : document;
-
-	const beforeActive = globalDocument.activeElement;
-	const beforeVisibleSearchInputs = Array.from(
-		globalDocument.querySelectorAll('input[type="search"][id^="bsrch-"], input.bfe-input[type="search"]'),
-	).filter((inputElement) => {
-		const rect = inputElement.getBoundingClientRect();
-		return rect.width > 0 && rect.height > 0 && getComputedStyle(inputElement).visibility !== "hidden";
-	});
-
-	console.log("[HiBob Autofill] ensurePickerOpen before:", {
-		active: beforeActive,
-		visibleSearchInputs: beforeVisibleSearchInputs.length,
-	});
-
-	const trigger = findPickerTrigger(rootElement);
-	if (!trigger) {
-		console.log("[HiBob Autofill] ensurePickerOpen trigger not found");
-		return false;
-	}
-
-	trigger.scrollIntoView({ block: "center", inline: "center" });
-	clickLikeUser(trigger);
-
-	const searchInput = await waitForElement(
-		() => {
-			const candidates = Array.from(globalDocument.querySelectorAll('input[type="search"][id^="bsrch-"], input.bfe-input[type="search"]'));
-
-			for (const candidate of candidates) {
-				const rect = candidate.getBoundingClientRect();
-				const visible = rect.width > 0 && rect.height > 0 && getComputedStyle(candidate).visibility !== "hidden";
-
-				if (!visible) {
-					continue;
+	function setWatching(enabled) {
+		if (enabled && !observer) {
+			observer = new MutationObserver(() => {
+				if (!scanQueued) {
+					scanQueued = true;
+					setTimeout(autofillOpenDialog, SCAN_DEBOUNCE_MS);
 				}
-
-				if (globalDocument.activeElement === candidate) {
-					console.log("[HiBob Autofill] ensurePickerOpen found focused search input:", candidate);
-					return candidate;
-				}
-			}
-
-			const visibleAfter = candidates.filter((inputElement) => {
-				const rect = inputElement.getBoundingClientRect();
-				return rect.width > 0 && rect.height > 0 && getComputedStyle(inputElement).visibility !== "hidden";
 			});
-
-			if (visibleAfter.length > beforeVisibleSearchInputs.length) {
-				console.log("[HiBob Autofill] ensurePickerOpen visible count increased:", visibleAfter.length);
-				return visibleAfter[visibleAfter.length - 1];
-			}
-
-			return null;
-		},
-		8000,
-		"picker search input (focused or newly visible)",
-	);
-
-	const ok = Boolean(searchInput);
-	console.log("[HiBob Autofill] ensurePickerOpen result:", ok, searchInput);
-	return ok;
-}
-
-async function setProjectAndTaskViaCombinedPicker(root, projectName, taskName) {
-	console.log("[HiBob Autofill] setProjectAndTaskViaCombinedPicker:", { projectName, taskName, root });
-
-	if (!projectName || !taskName) {
-		return { projectOk: false, taskOk: false };
-	}
-
-	const globalDocument = root && root.ownerDocument ? root.ownerDocument : document;
-
-	const opened = await ensurePickerOpen(root);
-	if (!opened) {
-		return { projectOk: false, taskOk: false, reason: "picker not found" };
-	}
-
-	const searchInput = await waitForElement(
-		() => {
-			const found = findSearchInput(globalDocument);
-			if (found && isElementVisible(found)) {
-				return found;
-			}
-			return null;
-		},
-		10000,
-		"visible picker search input",
-	);
-
-	if (!searchInput) {
-		return { projectOk: false, taskOk: false, reason: "search not found" };
-	}
-
-	await typeIntoSearch(searchInput, projectName);
-
-	const resultsList = await waitForElement(
-		() => {
-			const found = findResultsList(globalDocument);
-			if (found && isElementVisible(found)) {
-				return found;
-			}
-			return null;
-		},
-		10000,
-		"visible results list",
-	);
-
-	if (!resultsList) {
-		return { projectOk: false, taskOk: false, reason: "results not found" };
-	}
-
-	const taskItem = await waitForElement(() => findTaskListItem(resultsList, taskName), 10000, "task list item");
-	if (!taskItem) {
-		return { projectOk: true, taskOk: false, reason: "task not found" };
-	}
-
-	taskItem.scrollIntoView({ block: "center", inline: "center" });
-	console.log("[HiBob Autofill] setProjectAndTaskViaCombinedPicker clicking item:", taskItem);
-	taskItem.click();
-
-	return { projectOk: true, taskOk: true };
-}
-
-function modalContainsLabels(modalRoot) {
-	const result = !!(
-		findControlByLabel("Project/Project task", modalRoot) ||
-		findControlByLabel("Project", modalRoot) ||
-		findControlByLabel("Project task", modalRoot) ||
-		findControlByLabel("Reason", modalRoot)
-	);
-	console.log("[HiBob Autofill] modalContainsLabels:", result);
-	return result;
-}
-
-async function fillHiBob(root = document, overrides = {}) {
-	console.log("[HiBob Autofill] fillHiBob start. root:", root);
-
-	const stored = await chrome.storage.sync.get(["project", "task", "reason", "autoClockIn"]);
-	const project = overrides.project ?? stored.project;
-	const task = overrides.task ?? stored.task;
-	const reason = overrides.reason ?? stored.reason;
-	const autoClockIn = overrides.autoClockIn ?? stored.autoClockIn;
-
-	console.log("[HiBob Autofill] fillHiBob values:", { project, task, reason, autoClockIn });
-
-	const results = [];
-
-	const hasSeparateProject = Boolean(findControlByLabel("Project", root));
-	const hasSeparateTask = Boolean(findControlByLabel("Project task", root));
-	const hasCombinedPicker = Boolean(findControlByLabel("Project/Project task", root));
-
-	console.log("[HiBob Autofill] fillHiBob separate controls:", { hasSeparateProject, hasSeparateTask, hasCombinedPicker });
-
-	if (project && task && (!hasSeparateProject || !hasSeparateTask || hasCombinedPicker)) {
-		const pickerTrigger = findPickerTrigger(root);
-		if (pickerTrigger) {
-			const pickerResult = await setProjectAndTaskViaCombinedPicker(root, project, task);
-			results.push({ label: "Project", ok: !!pickerResult.projectOk, reason: pickerResult.reason });
-			results.push({ label: "Project task", ok: !!pickerResult.taskOk, reason: pickerResult.reason });
-		} else {
-			if (project) {
-				results.push(await setDropdown("Project", project, root));
-			}
-			if (task) {
-				results.push(await setDropdown("Project task", task, root));
-			}
-		}
-	} else {
-		if (project) {
-			results.push(await setDropdown("Project", project, root));
-		}
-		if (task) {
-			results.push(await setDropdown("Project task", task, root));
+			observer.observe(document.documentElement, { childList: true, subtree: true });
+			autofillOpenDialog();
+		} else if (!enabled && observer) {
+			observer.disconnect();
+			observer = null;
 		}
 	}
 
-	if (reason) {
-		results.push(await setDropdown("Reason", reason, root));
+	// ---- Week import: one timesheet entry per CSV row ----------------------
+	// Attendance page (checked against the live DOM): days are ag-grid rows reading "Thu, 10/12/2026"; clicking one opens
+	// #attendance-right-panel. An empty day shows an "Add entry" button; a day with entries opens read-only (pencil
+	// button), and in edit mode a clock-add button adds another entry. Each entry is an <app-attendance-entry>.
+
+	const DAY_PANEL_SELECTOR = "#attendance-right-panel";
+	const ENTRY_SELECTOR = "app-attendance-entry";
+	const TIME_PICKER_SELECTOR = "span.bfe-input.btmpckr-input";
+	const ADD_ANOTHER_SELECTOR = 'button[data-icon-before="clock-add"]';
+
+	const buttonByText = (root, text) => [...root.querySelectorAll("button")].find((b) => isVisible(b) && norm(b.textContent) === text);
+	// "Thu, 10/12/2026" but not the cycle picker or the "Week 07/12/2026 - ..." row, which also contain the date.
+	// `date` is a date ("10/12/2026") or a weekday from the CSV ("thu").
+	const isDayLabel = (date) => (t) => /^[a-z]{3}, /.test(t) && (/^\d/.test(date) ? t.includes(date) : t.startsWith(date + ", "));
+	const dayRows = (date) => textElements(document.body, isDayLabel(date)).filter((el) => !el.closest(DAY_PANEL_SELECTOR));
+
+	// The side panel, once it shows `date` and has finished loading its entries section.
+	function findDayPanel(date) {
+		const panel = document.querySelector(DAY_PANEL_SELECTOR);
+		if (!panel || !isVisible(panel) || !textElements(panel, isDayLabel(date)).length) return null;
+		const loaded = buttonByText(panel, "add entry") || textElements(panel, (t) => t.startsWith("entries (")).length;
+		return loaded ? panel : null;
 	}
 
-	console.log("[HiBob Autofill] fillHiBob results:", results);
-
-	await clickSaveIfEnabled(root, !!autoClockIn, results);
-	console.log("[HiBob Autofill] fillHiBob done");
-	return results;
-}
-
-let lastHandledModal = null;
-let fillInProgress = false;
-
-function isModal(node) {
-	if (!node || !(node instanceof Element)) {
-		return false;
+	async function openDay(date) {
+		if (findDayPanel(date)) return true;
+		const row = dayRows(date)[0];
+		if (!row) return false;
+		row.scrollIntoView({ block: "center" });
+		clickLikeUser(row);
+		return Boolean(await waitFor(() => findDayPanel(date)));
 	}
-	const role = node.getAttribute("role") || "";
-	if (role.toLowerCase() === "dialog") {
+
+	// The time picker is a pair of hour/minute inputs that only commit their value to HiBob's form on blur.
+	// Blur events are dispatched explicitly because focus()/blur() fire none when the window isn't focused;
+	// without them the box shows the time but Save fails with "Missing clock in".
+	async function fillTime(picker, time) {
+		const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+		const [hours, minutes] = time.split(":");
+		for (const [selector, value] of [["input.btmpckr-input-hours", hours], ["input.btmpckr-input-minutes", minutes]]) {
+			const input = picker.querySelector(selector);
+			if (!input) return false;
+			input.focus();
+			input.dispatchEvent(new FocusEvent("focus"));
+			input.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+			setValue.call(input, value);
+			input.dispatchEvent(new InputEvent("input", { bubbles: true, data: value, inputType: "insertText" }));
+			input.dispatchEvent(new FocusEvent("blur"));
+			input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+			await sleep(50);
+		}
 		return true;
 	}
-	if (node.hasAttribute("aria-modal")) {
-		return true;
-	}
-	const cls = node.className || "";
-	return /modal|dialog|popover|portal/i.test(cls) || (node.id && node.id.toLowerCase().includes("modal"));
-}
 
-async function handleModal(modalRoot) {
-	if (!modalRoot) {
-		return;
-	}
-
-	if (modalRoot === lastHandledModal) {
-		console.log("[HiBob Autofill] handleModal skipping, already handled:", modalRoot);
-		return;
-	}
-
-	if (fillInProgress) {
-		console.log("[HiBob Autofill] handleModal skipping, fill already in progress");
-		return;
-	}
-
-	console.log("[HiBob Autofill] handleModal candidate:", modalRoot);
-
-	await sleep(SETTLE_AFTER_MODAL_MS);
-
-	const start = performance.now();
-	while (performance.now() - start < 12000) {
-		const hasAnythingUseful =
-			modalContainsLabels(modalRoot) || Boolean(findPickerTrigger(modalRoot)) || Boolean(findSearchInput(modalRoot.ownerDocument || document));
-		if (hasAnythingUseful) {
-			break;
-		}
-		await sleep(60);
-	}
-
-	const hasAnythingUseful =
-		modalContainsLabels(modalRoot) || Boolean(findPickerTrigger(modalRoot)) || Boolean(findSearchInput(modalRoot.ownerDocument || document));
-	if (!hasAnythingUseful) {
-		console.log("[HiBob Autofill] handleModal no useful controls detected, aborting");
-		return;
-	}
-
-	lastHandledModal = modalRoot;
-	fillInProgress = true;
-
-	try {
-		console.log("[HiBob Autofill] handleModal calling fillHiBob");
-		await fillHiBob(modalRoot);
-	} catch (e) {
-		console.log("[HiBob Autofill] handleModal fillHiBob error:", e);
-	} finally {
-		fillInProgress = false;
-	}
-}
-
-function startWatching() {
-	if (observerInstance) {
-		console.log("[HiBob Autofill] startWatching already active");
-		return;
-	}
-
-	console.log("[HiBob Autofill] startWatching enabled");
-
-	const scanAndHandle = () => {
-		const modalCandidate = document.querySelector('[role="dialog"],[aria-modal],.modal,.MuiDialog-root,.ant-modal');
-
-		if (modalCandidate) {
-			console.log("[HiBob Autofill] scanAndHandle found modal:", modalCandidate);
-			handleModal(modalCandidate);
-		}
+	const panelEntries = (date) => {
+		const panel = findDayPanel(date);
+		return panel ? [...panel.querySelectorAll(ENTRY_SELECTOR)] : [];
 	};
 
-	observerInstance = new MutationObserver((mutations) => {
-		for (const mutation of mutations) {
-			if (mutation.type === "childList") {
-				for (const addedNode of mutation.addedNodes) {
-					if (
-						isModal(addedNode) ||
-						(addedNode.querySelector && addedNode.querySelector('[role="dialog"],[aria-modal],.modal,.MuiDialog-root,.ant-modal'))
-					) {
-						const modalRoot =
-							(isModal(addedNode) && addedNode) ||
-							(addedNode.querySelector && (addedNode.querySelector('[role="dialog"],[aria-modal],.modal,.MuiDialog-root,.ant-modal') || addedNode)) ||
-							addedNode;
-
-						console.log("[HiBob Autofill] MutationObserver modal detected:", modalRoot);
-						handleModal(modalRoot);
-					}
-				}
-			}
-
-			if (mutation.type === "attributes") {
-				const targetElement = mutation.target;
-
-				if (isModal(targetElement)) {
-					console.log("[HiBob Autofill] attributes changed on modal:", targetElement);
-					handleModal(targetElement);
-				} else {
-					scanAndHandle();
-				}
-			}
+	// Leaves exactly `count` entries in the panel. All are added before any is filled: adding one re-renders the
+	// others and scrambles values already typed into them. Tops up rather than adding `count`, and trims extras,
+	// because after a panel reload HiBob can bring back draft entries from the first attempt.
+	// Only used on days that had no saved entries, so every entry here is an unsaved draft.
+	async function addEmptyEntries(date, count) {
+		while (panelEntries(date).length < count) {
+			// Never the pencil: that edits the day's existing entries. clock-add appears a moment after the first add.
+			const addButton = await waitFor(() => {
+				const panel = findDayPanel(date);
+				return panel && (buttonByText(panel, "add entry") || [...panel.querySelectorAll(ADD_ANOTHER_SELECTOR)].find(isVisible));
+			});
+			if (!addButton) return false;
+			const before = panelEntries(date).length;
+			clickLikeUser(addButton);
+			if (!(await waitFor(() => panelEntries(date).length > before))) return false;
 		}
+		await sleep(SETTLE_MS); // let any restored drafts land before trimming
+		for (const extra of panelEntries(date).slice(count)) {
+			const remove = extra.querySelector('button[data-icon-before="delete"]');
+			if (!remove) return false;
+			clickLikeUser(remove);
+		}
+		return Boolean(await waitFor(() => panelEntries(date).length === count));
+	}
+
+	async function fillEntry(card, date, entry) {
+		const fail = (reason) => ({ ok: false, reason: `${date} ${entry.clockIn}: ${reason}` });
+		const pickers = card.querySelectorAll(TIME_PICKER_SELECTOR);
+		if (pickers.length < 2 || !(await fillTime(pickers[0], entry.clockIn)) || !(await fillTime(pickers[1], entry.clockOut))) {
+			return fail("clock in/out inputs not found");
+		}
+		// The dropdown closes itself after a pick. Don't send Escape: it closes the whole day panel and drops the draft.
+		const result = await fill(card, { project: entry.project, task: entry.task, autoClockIn: false });
+		return result.ok ? result : fail(result.reason);
+	}
+
+	// Resolves true once a request whose URL matches `pattern` finishes, false after timeoutMs. Uses Resource
+	// Timing because a content script can't see the page's own XHRs.
+	function waitForRequest(pattern, timeoutMs) {
+		return new Promise((resolve) => {
+			const done = (seen) => {
+				observer.disconnect();
+				clearTimeout(timer);
+				resolve(seen);
+			};
+			const observer = new PerformanceObserver((list) => list.getEntries().some((e) => pattern.test(e.name)) && done(true));
+			observer.observe({ type: "resource" });
+			const timer = setTimeout(() => done(false), timeoutMs);
+		});
+	}
+
+	async function saveDay(date) {
+		const panel = findDayPanel(date);
+		const save = panel && buttonByText(panel, "save");
+		if (!save) return { ok: false, reason: `${date}: Save button not found` };
+		// The Save button vanishes at once, before HiBob's server answers. When it answers (~0.5s later) HiBob
+		// refetches the open day's history and redraws the panel from it; if the next day is open by then, its
+		// draft is wiped. So wait for that refetch before moving on.
+		const refreshed = waitForRequest(/\/timesheets\/[^/]+\/history/, 8000);
+		save.click();
+		const saved = await waitFor(() => !save.isConnected || !isVisible(save), 8000);
+		if (!saved) return { ok: false, reason: `${date}: Save did not complete, check the panel for errors` };
+		if (!(await refreshed)) log(`${date}: no refresh seen after save`);
+		await sleep(300); // let the panel redraw from that response
+		return { ok: true };
+	}
+
+	async function fillDay(date, dayEntries, retried = false) {
+		if (!(await openDay(date))) return { ok: false, reason: `${date}: day not found on this page` };
+		// Days that already have entries open read-only. Leave them alone rather than risk overwriting.
+		// On a retry the day was empty when we started, so any entries now are our own restored drafts.
+		if (!retried && !buttonByText(findDayPanel(date), "add entry")) return { ok: true, skipped: true, reason: `${date}: already has entries, skipped` };
+		// HiBob often reloads the panel just after it opens (while the previous day's save settles), dropping
+		// clicks and the unsaved draft. Nothing is saved before saveDay, so starting the day again is safe.
+		const retry = async (result) => {
+			if (retried) return result;
+			log(`${date}: panel reloaded mid-fill, retrying the day`);
+			await sleep(1000);
+			return fillDay(date, dayEntries, true);
+		};
+		if (!(await addEmptyEntries(date, dayEntries.length))) return retry({ ok: false, reason: `${date}: could not add entries` });
+		const cards = panelEntries(date);
+		for (const [i, entry] of dayEntries.entries()) {
+			const result = await fillEntry(cards[i], date, entry);
+			// A card still attached means a real problem (e.g. task not found), not a reload: don't retry that.
+			if (!result.ok) return cards[i].isConnected ? result : retry(result);
+		}
+		return saveDay(date);
+	}
+
+	const pageHasAnyDate = (entries) => entries.some((e) => textElements(document.body, isDayLabel(e.date)).length);
+
+	async function fillWeek(entries) {
+		const dates = [...new Set(entries.map((e) => e.date))];
+		// A weekday is only unambiguous when the page shows one week (a monthly cycle lists several Mondays).
+		const ambiguous = dates.find((d) => new Set(dayRows(d).map((el) => norm(el.textContent))).size > 1);
+		if (ambiguous) return { ok: false, results: [{ date: ambiguous, ok: false, reason: `"${ambiguous}" matches more than one day on this page. Use dates (dd/mm/yyyy) instead.` }] };
+		busy = true; // keeps the dialog auto-fill from grabbing the pickers we're filling
+		const results = [];
+		try {
+			for (const date of dates) {
+				const result = await fillDay(date, entries.filter((e) => e.date === date));
+				log(date, result.ok ? result.reason || "filled" : result.reason);
+				results.push({ date, ...result });
+				// An unsaved day would block switching to the next one, so stop rather than lose track.
+				if (!result.ok) break;
+			}
+		} finally {
+			busy = false;
+		}
+		return { ok: results.every((r) => r.ok), results };
+	}
+
+	chrome.storage.sync.get("autofillModal").then(({ autofillModal }) => setWatching(!!autofillModal));
+
+	chrome.storage.onChanged.addListener((changes, area) => {
+		if (area === "sync" && "autofillModal" in changes) setWatching(!!changes.autofillModal.newValue);
 	});
 
-	observerInstance.observe(document.documentElement, {
-		childList: true,
-		subtree: true,
-		attributes: true,
-		attributeFilter: ["class", "style", "aria-hidden", "aria-modal", "role"],
+	chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+		if (msg?.type === "FILL_HIBOB") {
+			settings(msg)
+				.then((values) => fill(findPickerDialog() || document.body, values))
+				.then(sendResponse, (e) => sendResponse({ ok: false, reason: String(e) }));
+			return true;
+		}
+		// Only the frame showing the timesheet answers, so the popup gets the real result.
+		if (msg?.type === "FILL_WEEK" && Array.isArray(msg.entries) && pageHasAnyDate(msg.entries)) {
+			fillWeek(msg.entries).then(sendResponse, (e) => sendResponse({ ok: false, results: [{ ok: false, reason: String(e) }] }));
+			return true;
+		}
 	});
-
-	scanAndHandle();
 }
-
-function stopWatching() {
-	if (observerInstance) {
-		console.log("[HiBob Autofill] stopWatching disconnecting observer");
-		observerInstance.disconnect();
-		observerInstance = null;
-	}
-}
-
-chrome.storage.sync.get(["autofillModal"]).then(({ autofillModal }) => {
-	autofillEnabled = !!autofillModal;
-	console.log("[HiBob Autofill] initial autofillModal:", autofillEnabled);
-
-	if (autofillEnabled) {
-		startWatching();
-	}
-});
-
-chrome.storage.onChanged.addListener((changes, area) => {
-	if (area === "sync" && "autofillModal" in changes) {
-		autofillEnabled = !!changes.autofillModal.newValue;
-		console.log("[HiBob Autofill] autofillModal changed:", autofillEnabled);
-
-		if (autofillEnabled) {
-			startWatching();
-		} else {
-			stopWatching();
-		}
-	}
-});
-
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-	if (msg?.type === "FILL_HIBOB") {
-		console.log("[HiBob Autofill] onMessage FILL_HIBOB:", msg);
-
-		const { project, task, reason, autoClockIn } = msg;
-		fillHiBob(document, { project, task, reason, autoClockIn }).then(sendResponse);
-		return true;
-	}
-
-	if (msg?.type === "TOGGLE_AUTOFILL") {
-		console.log("[HiBob Autofill] onMessage TOGGLE_AUTOFILL:", msg);
-
-		const enabled = !!msg.enabled;
-		if (enabled) {
-			startWatching();
-		} else {
-			stopWatching();
-		}
-
-		sendResponse?.({ ok: true });
-		return true;
-	}
-});
-
-} // end duplicate injection guard

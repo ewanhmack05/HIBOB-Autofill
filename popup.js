@@ -4,7 +4,6 @@ let PROJECTS_CACHE = []; // [{ name, tasks: [{ name, isArchived? }] }]
 // Elements
 const elProject = document.getElementById("project");
 const elTask = document.getElementById("task");
-const elReason = document.getElementById("reason");
 const elToggle = document.getElementById("autoFillCheckbox");
 const elAutoClockIn = document.getElementById("autoClockInCheckbox");
 const elSave = document.getElementById("saveSettingsBtn");
@@ -14,6 +13,9 @@ const sugProject = document.getElementById("projectSuggest");
 const sugTask = document.getElementById("taskSuggest");
 const elFavSave = document.getElementById("favSave");
 const elFavChips = document.getElementById("favChips");
+const elWeekCsv = document.getElementById("weekCsv");
+const elWeekSummary = document.getElementById("weekSummary");
+const elFillWeek = document.getElementById("fillWeek");
 
 // ---------- Validation / state ----------
 function validateFields() {
@@ -53,67 +55,84 @@ function wireClearButtons() {
 
 // ---------- Settings ----------
 async function loadSettings() {
-	const data = await chrome.storage.sync.get(["project", "task", "reason", "autofillModal", "autoFillEnabled", "autoClockIn"]);
-
-	const toggle = typeof data.autofillModal === "boolean" ? data.autofillModal : !!data.autoFillEnabled;
+	const data = await chrome.storage.sync.get(["project", "task", "autofillModal", "autoClockIn"]);
 
 	elProject.value = data.project || "";
 	elTask.value = data.task || "";
-	elReason.value = data.reason || "";
-	elToggle.checked = toggle;
+	elToggle.checked = !!data.autofillModal;
 	elAutoClockIn.checked = !!data.autoClockIn;
 }
 
 async function saveSettings() {
-	const project = elProject.value.trim();
-	const task = elTask.value.trim();
-	const reason = elReason.value;
-	const toggle = elToggle.checked;
-	const autoClockIn = elAutoClockIn.checked;
-
+	// content.js watches storage, so the toggle takes effect in open tabs immediately
 	await chrome.storage.sync.set({
-		project,
-		task,
-		reason,
-		autofillModal: toggle,
-		autoFillEnabled: toggle,
-		autoClockIn,
+		project: elProject.value.trim(),
+		task: elTask.value.trim(),
+		autofillModal: elToggle.checked,
+		autoClockIn: elAutoClockIn.checked,
 	});
-
-	// Notify the active tab to start/stop watching immediately
-	const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-	if (tab?.id) {
-		chrome.tabs.sendMessage(tab.id, { type: "TOGGLE_AUTOFILL", enabled: toggle });
-	}
 }
 
 // ---------- Fill ----------
-async function triggerFill() {
+// Sends to the active tab, injecting content.js first if it isn't loaded. Resolves with the tab's reply.
+async function sendToActiveTab(message) {
 	const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-	if (!tab?.id) return;
+	if (!tab?.id) return { ok: false, reason: "no active tab" };
 
-	const data = {
-		type: "FILL_HIBOB",
-		project: elProject.value.trim(),
-		task: elTask.value.trim(),
-		reason: elReason.value.trim(),
-		autoClockIn: elAutoClockIn.checked,
-	};
-
-	chrome.tabs.sendMessage(tab.id, data, async () => {
-		if (chrome.runtime.lastError?.message?.includes("Receiving end does not exist")) {
-			try {
-				await chrome.scripting.executeScript({
-					target: { tabId: tab.id },
-					files: ["content.js"],
-				});
-				console.log("Injected content.js");
-				chrome.tabs.sendMessage(tab.id, data);
-			} catch (e) {
-				console.error("Failed to inject content.js", e);
-			}
+	const send = () => chrome.tabs.sendMessage(tab.id, message);
+	try {
+		return await send();
+	} catch (e) {
+		if (!String(e?.message).includes("Receiving end does not exist")) return { ok: false, reason: String(e?.message || e) };
+		try {
+			await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
+			return await send();
+		} catch (e2) {
+			return { ok: false, reason: "Could not reach the page. Is a HiBob tab active?" };
 		}
+	}
+}
+
+// Handed to the background worker because the popup closes straight after.
+function triggerFill() {
+	chrome.runtime.sendMessage({
+		type: "FILL_ACTIVE_TAB",
+		fill: { project: elProject.value.trim(), task: elTask.value.trim(), autoClockIn: elAutoClockIn.checked },
 	});
+}
+
+// ---------- Week CSV ----------
+// Parsed entries live in local storage so they survive the popup closing (e.g. while the file picker is open).
+function showWeek(entries, errors = []) {
+	const days = new Set(entries.map((e) => e.date)).size;
+	if (errors.length) {
+		elWeekSummary.textContent = errors.slice(0, 5).join("\n") + (errors.length > 5 ? `\n…and ${errors.length - 5} more` : "");
+	} else {
+		elWeekSummary.textContent = entries.length ? `${entries.length} entries across ${days} days ready.` : "";
+	}
+	elFillWeek.disabled = !entries.length || errors.length > 0;
+}
+
+async function loadWeekCsv(file) {
+	const { entries, errors } = parseWeekCsv(await file.text(), { project: elProject.value.trim(), task: elTask.value.trim() });
+	if (!errors.length) await chrome.storage.local.set({ weekEntries: entries });
+	showWeek(errors.length ? [] : entries, errors);
+}
+
+async function fillWeek() {
+	const { weekEntries = [] } = await chrome.storage.local.get("weekEntries");
+	elFillWeek.disabled = true;
+	elWeekSummary.textContent = "Filling… keep the HiBob timesheet tab open.";
+	const reply = await sendToActiveTab({ type: "FILL_WEEK", entries: weekEntries });
+	if (!reply) {
+		elWeekSummary.textContent = "None of the CSV's days are on this page. Open the attendance timesheet for the week.";
+	} else {
+		const results = reply.results || [{ ok: false, reason: reply.reason }];
+		const filled = results.filter((r) => r.ok && !r.skipped).length;
+		const notes = results.filter((r) => !r.ok || r.skipped).map((r) => r.reason);
+		elWeekSummary.textContent = [`${filled} days filled.`, ...notes].join("\n");
+	}
+	elFillWeek.disabled = false;
 }
 
 // ---------- Hardcoded projects ----------
@@ -130,7 +149,7 @@ async function loadHardcodedProjects() {
 					? p.tasks.map((t) => ({
 							name: t?.name || "",
 							isArchived: !!t?.isArchived,
-					  }))
+						}))
 					: [],
 			}))
 			.filter((p) => p.name);
@@ -247,7 +266,7 @@ function taskProviderFactory(getProjectName) {
 }
 
 // ---------- FAVOURITES ----------
-const FAV_KEY = "favorites"; // [{ id, label, project, task, reason, createdAt }]
+const FAV_KEY = "favorites"; // [{ id, label, project, task, createdAt }]
 
 async function readFavourites() {
 	const obj = await chrome.storage.sync.get(FAV_KEY);
@@ -259,14 +278,13 @@ async function writeFavourites(favs) {
 }
 
 function makeLabel(project, task) {
-	if (project && task) return `${project} — ${task}`;
+	if (project && task) return `${project} - ${task}`;
 	return project || task || "Favourite";
 }
 
 async function saveFavouriteFromCurrent() {
 	const project = elProject.value.trim();
 	const task = elTask.value.trim();
-	const reason = elReason.value;
 
 	if (!project) {
 		elStatus.textContent = "Select a project before saving a favourite.";
@@ -274,7 +292,7 @@ async function saveFavouriteFromCurrent() {
 	}
 
 	const favs = await readFavourites();
-	const exists = favs.find((f) => f.project === project && f.task === task && f.reason === reason);
+	const exists = favs.find((f) => f.project === project && f.task === task);
 	if (exists) {
 		elStatus.textContent = "Already in favourites.";
 		return;
@@ -285,7 +303,6 @@ async function saveFavouriteFromCurrent() {
 		label: makeLabel(project, task),
 		project,
 		task,
-		reason,
 		createdAt: Date.now(),
 	};
 
@@ -298,15 +315,13 @@ async function saveFavouriteFromCurrent() {
 async function applyFavouriteAndFill(f) {
 	elProject.value = f.project || "";
 	elTask.value = f.task || "";
-	elReason.value = f.reason || "";
 
 	await chrome.storage.sync.set({
 		project: elProject.value.trim(),
 		task: elTask.value.trim(),
-		reason: elReason.value,
 	});
 
-	await triggerFill();
+	triggerFill();
 	window.close();
 }
 
@@ -324,8 +339,8 @@ function renderFavourites(favs) {
 	favs.forEach((f) => {
 		const chip = document.createElement("div");
 		chip.className = "chip";
-		chip.title = `${f.project}${f.task ? " — " + f.task : ""}${f.reason ? " • " + f.reason : ""}`;
-		chip.textContent = f.label;
+		chip.title = makeLabel(f.project, f.task);
+		chip.textContent = makeLabel(f.project, f.task); // not f.label: older favourites stored "Project- Task"
 
 		chip.addEventListener("click", (e) => {
 			e.preventDefault();
@@ -359,7 +374,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 		elTask,
 		sugTask,
 		taskProviderFactory(() => elProject.value),
-		() => {}
 	);
 
 	elFavSave.addEventListener("click", saveFavouriteFromCurrent);
@@ -379,14 +393,18 @@ document.addEventListener("DOMContentLoaded", async () => {
 		await saveSettings();
 		window.close();
 	});
-	elFill.addEventListener("click", async () => {
+	elFill.addEventListener("click", () => {
 		if (elFill.disabled) {
 			showErrors();
 			return;
 		}
-		await triggerFill();
+		triggerFill();
 		window.close();
 	});
+
+	elWeekCsv.addEventListener("change", () => elWeekCsv.files[0] && loadWeekCsv(elWeekCsv.files[0]));
+	elFillWeek.addEventListener("click", fillWeek);
+	showWeek((await chrome.storage.local.get("weekEntries")).weekEntries || []);
 
 	elProject.addEventListener("input", validateFields);
 	elTask.addEventListener("input", validateFields);

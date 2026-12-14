@@ -3,7 +3,6 @@
 
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="stylesheet" href="popup.css">
   <meta charset="UTF-8" />
   <title>HiBob Project Filler</title>
   <link rel="stylesheet" href="popup.css">
@@ -29,18 +28,9 @@
       <div id="taskSuggest" class="suggest" role="listbox" aria-label="Task suggestions"></div>
     </div>
 
-    <div class="field">
-      <label for="reason">Reason</label>
-      <select id="reason" class="input">
-        <option value="">Select a reason…</option>
-        <option>Manual Entry</option>
-        <option>Forgot to clock in</option>
-        <option>Other, see notes</option>
-      </select>
-    </div>
 
     <div class="favRow">
-      <button id="favSave" class="favBtn" title="Save current Project/Task/Reason as a favourite">⭐ Save current as
+      <button id="favSave" class="favBtn" title="Save current Project/Task as a favourite">⭐ Save current as
         favourite</button>
     </div>
     <div id="favChips" class="chips"></div>
@@ -61,8 +51,17 @@
     </div>
 
     <p id="status" class="muted"></p>
+
+    <div class="field">
+      <label for="weekCsv">Week CSV <span class="muted">(day, clock in, clock out, project, task)</span></label>
+      <input id="weekCsv" type="file" accept=".csv,text/csv" class="input" />
+      <a href="week-template.csv" download="hibob-week-example.csv" class="muted">Download example CSV</a>
+    </div>
+    <p id="weekSummary" class="muted"></p>
+    <button id="fillWeek" class="btn primary" disabled>Fill Week</button>
   </div>
 
+  <script src="week.js"></script>
   <script src="popup.js"></script>
 </body>
 

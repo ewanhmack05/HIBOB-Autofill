@@ -10,26 +10,6 @@
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
-	},
-	{
-		"name": "AAPSP",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -44,12 +24,6 @@
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -57,95 +31,33 @@
 		"name": "ACPCC",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
 	{
-		"name": "AMC (Amsterdam)",
+		"name": "BARD NA",
 		"tasks": [
 			{
 				"name": "Account Management"
 			},
 			{
-				"name": "Customer Support- Path XL General"
+				"name": "Customer Support- Imaging General"
 			},
 			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
-	},
-	{
-		"name": "Aalborg University",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
+				"name": "Training"
 			}
 		]
 	},
 	{
 		"name": "Breaks",
 		"tasks": []
-	},
-	{
-		"name": "Cardiff University",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
-	},
-	{
-		"name": "Cefas",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
-	},
-	{
-		"name": "Copenhagen Professional College",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
 	},
 	{
 		"name": "Customer Support",
@@ -203,16 +115,54 @@
 		"name": "Eurofins",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
+			}
+		]
+	},
+	{
+		"name": "Eurofins Upgrade",
+		"tasks": [
+			{
+				"name": "Analyser Installation"
 			},
 			{
-				"name": "Ticket Review"
+				"name": "Clinical Testing"
 			},
 			{
-				"name": "Triage"
+				"name": "Clinical configuration"
+			},
+			{
+				"name": "Data Migration"
+			},
+			{
+				"name": "Hypercare"
+			},
+			{
+				"name": "Instruments"
+			},
+			{
+				"name": "Integration"
+			},
+			{
+				"name": "Production & Go-Live"
+			},
+			{
+				"name": "Project Initiation & Mobilisation"
+			},
+			{
+				"name": "Project Management"
+			},
+			{
+				"name": "System Training"
+			},
+			{
+				"name": "Validation & UAT Support"
 			}
 		]
 	},
@@ -275,16 +225,33 @@
 		"name": "HHB",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
+			}
+		]
+	},
+	{
+		"name": "HHB Helena V8 Project",
+		"tasks": [
+			{
+				"name": "Clinical configuration"
 			},
 			{
-				"name": "Ticket Review"
+				"name": "General Meetings"
 			},
 			{
-				"name": "Triage"
+				"name": "Instruments"
+			},
+			{
+				"name": "Integration"
+			},
+			{
+				"name": "Validation & UAT Support"
 			}
 		]
 	},
@@ -292,16 +259,13 @@
 		"name": "IQVIA (Q2)",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -317,13 +281,10 @@
 		"name": "Infohealth (WA)",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Ultra General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -331,16 +292,13 @@
 		"name": "Lifelabs",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -380,13 +338,10 @@
 		"name": "MIS",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Imaging General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -394,16 +349,13 @@
 		"name": "Mater Pathology",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -411,16 +363,13 @@
 		"name": "Monogram",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -428,16 +377,13 @@
 		"name": "NHS Cornwall",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -470,6 +416,9 @@
 			},
 			{
 				"name": "Installation"
+			},
+			{
+				"name": "Instruments"
 			},
 			{
 				"name": "Integration"
@@ -515,61 +464,31 @@
 		"name": "NHS Wirral",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
 	{
-		"name": "NUH - Tutor",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
-	},
-	{
-		"name": "NUIG",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
+		"name": "NIHR Grant",
+		"tasks": []
 	},
 	{
 		"name": "North Bristol NHS Trust",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -577,16 +496,13 @@
 		"name": "Northern Hospital",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -641,16 +557,13 @@
 		"name": "Nottingham & Sherwood",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -722,16 +635,28 @@
 		"name": "Nuffield Health",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
+			}
+		]
+	},
+	{
+		"name": "Nuffield IM Wellbeing auto-release of results",
+		"tasks": []
+	},
+	{
+		"name": "Nuffield Test IM",
+		"tasks": [
+			{
+				"name": "Environment Set up"
 			},
 			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
+				"name": "Installation"
 			}
 		]
 	},
@@ -797,23 +722,6 @@
 		]
 	},
 	{
-		"name": "Omega Diagnostics",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
-	},
-	{
 		"name": "Operations - Imaging",
 		"tasks": [
 			{
@@ -843,16 +751,13 @@
 		"name": "PAH",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -871,33 +776,16 @@
 		]
 	},
 	{
-		"name": "Papworth",
-		"tasks": [
-			{
-				"name": "Customer Support- Ultra General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
-	},
-	{
 		"name": "PathLinks",
 		"tasks": [
+			{
+				"name": "Account Management"
+			},
 			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -930,6 +818,9 @@
 			},
 			{
 				"name": "Installation"
+			},
+			{
+				"name": "Instruments"
 			},
 			{
 				"name": "Integration"
@@ -995,18 +886,8 @@
 		]
 	},
 	{
-		"name": "QUB",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
+		"name": "Project Mission (MMT)",
+		"tasks": []
 	},
 	{
 		"name": "Quality & Regulatory Affairs",
@@ -1038,16 +919,13 @@
 		"name": "RUHB",
 		"tasks": [
 			{
+				"name": "Account Management"
+			},
+			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -1077,6 +955,9 @@
 			},
 			{
 				"name": "Installation"
+			},
+			{
+				"name": "Instruments"
 			},
 			{
 				"name": "Integration"
@@ -1133,20 +1014,6 @@
 			},
 			{
 				"name": "Technical Writing"
-			}
-		]
-	},
-	{
-		"name": "Sciensano",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -1209,6 +1076,10 @@
 		]
 	},
 	{
+		"name": "Stage 2 Project Definition EIC Accelerator",
+		"tasks": []
+	},
+	{
 		"name": "Sysops",
 		"tasks": [
 			{
@@ -1252,33 +1123,16 @@
 		]
 	},
 	{
-		"name": "UCD",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
-	},
-	{
 		"name": "UHCW",
 		"tasks": [
+			{
+				"name": "Account Management"
+			},
 			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -1310,6 +1164,9 @@
 				"name": "Installation"
 			},
 			{
+				"name": "Instruments"
+			},
+			{
 				"name": "Integration"
 			},
 			{
@@ -1334,40 +1191,6 @@
 		"tasks": [
 			{
 				"name": "Customer Support- Ultra General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
-	},
-	{
-		"name": "UKNEQAS Molpath",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
-	},
-	{
-		"name": "UPMC",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},
@@ -1398,103 +1221,16 @@
 		]
 	},
 	{
-		"name": "University of Cambridge",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
-	},
-	{
-		"name": "University of Copenhagen",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
-	},
-	{
-		"name": "University of Exeter",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
-	},
-	{
-		"name": "University of Nebraska",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
-	},
-	{
-		"name": "University of Westminister",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
-	},
-	{
-		"name": "Utrecht University",
-		"tasks": [
-			{
-				"name": "Customer Support- Path XL General"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
-			}
-		]
-	},
-	{
 		"name": "Virtus",
 		"tasks": [
+			{
+				"name": "Account Management"
+			},
 			{
 				"name": "Customer Support- Ultra General"
 			},
 			{
 				"name": "Service Days"
-			},
-			{
-				"name": "Ticket Review"
-			},
-			{
-				"name": "Triage"
 			}
 		]
 	},

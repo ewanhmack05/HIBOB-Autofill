@@ -290,3 +290,25 @@ select.input:focus {
   color: #134;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
 }
+
+#weekSummary {
+  white-space: pre-wrap;
+}
+
+#fillWeek {
+  width: 100%;
+}
+
+/* Chrome caps popups at 600px tall; keep everything inside that so the popup never scrolls. */
+body { padding: 10px; }
+.card { padding: 12px; }
+.field { margin-top: 10px; }
+label { margin-bottom: 4px; }
+.input, select.input { padding: 8px 10px; }
+.btn { padding: 8px 12px; }
+.row, .favRow { margin-top: 10px; }
+.toggle { margin-top: 6px; }
+p.muted { margin: 6px 0 0; }
+p.muted:empty { display: none; }
+.chips { max-height: 66px; overflow-y: auto; } /* many favourites scroll here, not the whole popup */
+#fillWeek { margin-top: 10px; }

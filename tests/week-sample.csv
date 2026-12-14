@@ -1,0 +1,26 @@
+Day,Clock in,Clock out,Project,Task
+Mon,08:00,09:00,Smart Nano,AI
+Mon,09:00,10:30,Smart Nano,DP Application
+Mon,10:30,12:00,Smart Nano,DP Platform
+Mon,12:30,14:00,ACL,Account Management
+Mon,14:00,15:30,Vision Path,"Project Admin- (Project Mgt, Platform & product architecture)"
+Mon,15:30,17:00,4Cyte Pathology Group,Service Days
+Tue,09:00,10:30,Customer Support,Triage
+Tue,10:30,12:00,Customer Support,Ticket Review
+Tue,12:30,15:00,Smart Nano,DP Platform
+Tue,15:00,17:00,General Operations,General Admin
+Wednesday,8:00,9:00,Customer Support,Triage
+Wednesday,9:00,10:00,Smart Nano,General Meetings
+Wednesday,10:00,12:30,Smart Nano,DP Application
+Wednesday,13.00,14:30,Vision Path,Product Development
+Wednesday,14.30,16:00,Finance & Admin,Training
+Wednesday,16:00,17:00,Smart Nano,AI
+thu,09:00,10:00,,
+thu,10:00,11:30,Smart Nano,Beta Phase
+thu,11:30,12:30,ACL,Service Days
+thu,13:00,15:00,Eurofins Upgrade,Project Management
+thu,15:00,17:00,Smart Nano,DP Platform
+Fri,08:30,10:00,Customer Support,Customer Support- Ultra General
+Fri,10:00,12:30,Smart Nano,DP Application
+Fri,13:00,14:30,People Management,General Meetings
+Fri,14:30,16:00,Smart Nano,Travel

@@ -1,8 +1,8 @@
 {
 	"manifest_version": 3,
 	"name": "HiBob Project Filler",
-	"version": "2.2.1",
-	"description": "Auto-fills HiBob Project, Project task, and Reason when the modal opens. Robust retries + settle delays.",
+	"version": "2.3.8",
+	"description": "Auto-fills the HiBob Project/Project task picker in the Clock in dialog.",
 
 	"permissions": ["storage", "scripting", "activeTab", "contextMenus"],
 
@@ -33,7 +33,7 @@
 	"commands": {
 		"fill-hibob": {
 			"suggested_key": { "default": "Ctrl+Shift+Y", "mac": "Command+Shift+Y" },
-			"description": "Fill Project, Project task, Reason"
+			"description": "Fill Project/Project task"
 		}
 	},
 
